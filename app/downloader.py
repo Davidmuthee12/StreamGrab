@@ -1,11 +1,12 @@
 from rich.progress import (
-    BarColumn,
-    DownloadColumn,
     Progress,
     TextColumn,
-    TimeRemainingColumn,
+    BarColumn,
+    DownloadColumn,
     TransferSpeedColumn,
+    TimeRemainingColumn,
 )
+
 import yt_dlp
 
 from .utils import DOWNLOAD_DIR, console, sanitize_folder_name
@@ -18,33 +19,74 @@ class VideoDownloader:
         self.task = None
 
     def progress_hook(self, d):
-        if d["status"] == "downloading":
-            total = d.get("total_bytes") or d.get("total_bytes_estimate")
+        status = d.get("status")
+
+        if status == "downloading":
+            total = d.get("total_bytes") or d.get("total_bytes_estimate") or 100
+
             downloaded = d.get("downloaded_bytes", 0)
 
             if self.task is None:
                 self.task = self.progress.add_task(
                     "Downloading",
-                    total=total if total else 100,
+                    total=total,
                 )
 
             self.progress.update(
                 self.task,
                 completed=downloaded,
-                total=total if total else 100,
+                total=total,
             )
 
-        elif d["status"] == "finished":
-            self.progress.update(
-                self.task,
-                completed=self.progress.tasks[0].total,
-            )
+        elif status == "finished":
+            if self.task is not None:
+                self.progress.update(
+                    self.task,
+                    completed=self.progress.tasks[0].total,
+                )
 
-            console.print("[green]✔ Download complete. Processing...[/green]")
+            console.print("[green]✔ Download finished. Processing...[/green]")
 
-    def get_format(self, mode, quality):
+    def detect_site(self, url: str):
+
+        opts = {
+            "quiet": True,
+            "skip_download": True,
+        }
+
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            info = ydl.extract_info(url, download=False)
+
+        extractor = info.get("extractor", "").lower().replace(":", "")
+
+        return extractor
+
+    def get_format(self, mode, quality, extractor):
+
         if mode == "audio":
             return "bestaudio/best"
+
+        #
+        # Platforms that already provide
+        # a single MP4 with embedded audio.
+        #
+        if any(
+            site in extractor
+            for site in (
+                "tiktok",
+                "instagram",
+                "facebook",
+                "twitter",
+                "x",
+                "reddit",
+                "threads",
+            )
+        ):
+            return "best"
+
+        #
+        # YouTube / Vimeo / others
+        #
 
         quality_map = {
             "360": "bestvideo[height<=360]+bestaudio/best[height<=360]",
@@ -53,7 +95,10 @@ class VideoDownloader:
             "1080": "bestvideo[height<=1080]+bestaudio/best[height<=1080]",
         }
 
-        return quality_map.get(quality, "bestvideo+bestaudio/best")
+        return quality_map.get(
+            quality,
+            "bestvideo*+bestaudio/best",
+        )
 
     def download(
         self,
@@ -63,6 +108,9 @@ class VideoDownloader:
         playlist=False,
         playlist_name=None,
     ):
+
+        extractor = self.detect_site(url)
+
         if playlist:
             folder = sanitize_folder_name(playlist_name)
             output_template = str(self.download_dir / folder / "%(title).200B.%(ext)s")
@@ -82,21 +130,25 @@ class VideoDownloader:
             self.task = None
 
             options = {
-                "format": self.get_format(mode, quality),
+                "format": self.get_format(
+                    mode,
+                    quality,
+                    extractor,
+                ),
                 "outtmpl": output_template,
-                "paths": {
-                    "home": str(self.download_dir),
-                },
                 "merge_output_format": "mp4",
                 "noplaylist": not playlist,
-                "ignoreerrors": True,
                 "continuedl": True,
                 "overwrites": False,
+                "ignoreerrors": True,
                 "retries": 10,
                 "fragment_retries": 10,
+                "extractor_retries": 5,
+                "file_access_retries": 5,
+                "socket_timeout": 30,
                 "concurrent_fragment_downloads": 4,
-                "restrictfilenames": False,
                 "windowsfilenames": True,
+                "restrictfilenames": False,
                 "progress_hooks": [self.progress_hook],
             }
 
