@@ -66,9 +66,14 @@ class VideoDownloader:
         if mode == "audio":
             return "bestaudio/best"
 
+        compatible_mp4 = "[format_id!*=bytevc1][ext=mp4][vcodec!=none][acodec!=none]"
+        has_video_and_audio = "[vcodec!=none][acodec!=none]"
+        merged_video_audio = "bestvideo*+bestaudio/bestvideo+bestaudio"
+
         #
-        # Platforms that already provide
-        # a single MP4 with embedded audio.
+        # Social platforms often expose both silent high-res video streams and
+        # lower-res MP4s with embedded audio. Prefer a muxed video with audio
+        # first so TikTok does not pick a silent bytevc1 stream as "best".
         #
         if any(
             site in extractor
@@ -82,22 +87,27 @@ class VideoDownloader:
                 "threads",
             )
         ):
-            return "best"
+            return (
+                f"best{compatible_mp4}/"
+                f"best[ext=mp4]{has_video_and_audio}/"
+                f"best{has_video_and_audio}/"
+                f"{merged_video_audio}"
+            )
 
         #
         # YouTube / Vimeo / others
         #
 
         quality_map = {
-            "360": "bestvideo[height<=360]+bestaudio/best[height<=360]",
-            "480": "bestvideo[height<=480]+bestaudio/best[height<=480]",
-            "720": "bestvideo[height<=720]+bestaudio/best[height<=720]",
-            "1080": "bestvideo[height<=1080]+bestaudio/best[height<=1080]",
+            "360": f"bestvideo[height<=360]+bestaudio/best[height<=360]{has_video_and_audio}",
+            "480": f"bestvideo[height<=480]+bestaudio/best[height<=480]{has_video_and_audio}",
+            "720": f"bestvideo[height<=720]+bestaudio/best[height<=720]{has_video_and_audio}",
+            "1080": f"bestvideo[height<=1080]+bestaudio/best[height<=1080]{has_video_and_audio}",
         }
 
         return quality_map.get(
             quality,
-            "bestvideo*+bestaudio/best",
+            f"{merged_video_audio}/best{has_video_and_audio}",
         )
 
     def download(
