@@ -3,10 +3,11 @@ from rich.prompt import Prompt
 from .utils import DOWNLOAD_DIR, console
 
 
-def prompt_download_options():
+def prompt_download_options(url=None):
     console.print("\n[bold bright_blue]Universal Video Downloader[/bold bright_blue]\n")
 
-    url = Prompt.ask("Enter video or playlist URL")
+    if not url:
+        url = Prompt.ask("Enter video or playlist URL")
 
     playlist = (
         Prompt.ask(
